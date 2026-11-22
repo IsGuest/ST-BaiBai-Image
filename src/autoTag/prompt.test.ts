@@ -93,6 +93,8 @@ describe('auto tag prompt', () => {
   it('marks only clean target paragraphs without pulling user messages before the earliest selected AI floor', async () => {
     const options: AutoTagSettings = {
       enabled: true,
+      minTokensEnabled: false,
+      minTokens: 200,
       contextMessages: 2,
       minImages: 0,
       maxImages: 3,
@@ -138,6 +140,8 @@ describe('auto tag prompt', () => {
   it('turns a positive minimum into a strict image-count range', async () => {
     const options: AutoTagSettings = {
       enabled: true,
+      minTokensEnabled: false,
+      minTokens: 200,
       contextMessages: 2,
       minImages: 2,
       maxImages: 4,
@@ -155,6 +159,8 @@ describe('auto tag prompt', () => {
   it('uses the prepared target snapshot without recomputing position IDs', async () => {
     const options: AutoTagSettings = {
       enabled: true,
+      minTokensEnabled: false,
+      minTokens: 200,
       contextMessages: 2,
       minImages: 0,
       maxImages: 2,
@@ -199,6 +205,8 @@ describe('auto tag prompt', () => {
     ];
     const options: AutoTagSettings = {
       enabled: true,
+      minTokensEnabled: false,
+      minTokens: 200,
       contextMessages: 2,
       minImages: 0,
       maxImages: 2,
@@ -232,6 +240,8 @@ describe('auto tag prompt', () => {
   it('attaches the built-in thinking checklist by default', async () => {
     const options: AutoTagSettings = {
       enabled: true,
+      minTokensEnabled: false,
+      minTokens: 200,
       contextMessages: 2,
       minImages: 0,
       maxImages: 2,
@@ -335,6 +345,8 @@ describe('auto tag prompt', () => {
   it('uses custom thinking when provided', async () => {
     const options: AutoTagSettings = {
       enabled: true,
+      minTokensEnabled: false,
+      minTokens: 200,
       contextMessages: 2,
       minImages: 0,
       maxImages: 2,
@@ -361,6 +373,8 @@ describe('auto tag prompt', () => {
   it('picks the thinking checklist per backend and never crosses them over', async () => {
     const options: AutoTagSettings = {
       enabled: true,
+      minTokensEnabled: false,
+      minTokens: 200,
       contextMessages: 2,
       minImages: 0,
       maxImages: 2,
@@ -412,6 +426,8 @@ describe('auto tag prompt', () => {
   it('keeps fandom identity and NSFW checkpoints inside each backend thinking', async () => {
     const options: AutoTagSettings = {
       enabled: true,
+      minTokensEnabled: false,
+      minTokens: 200,
       contextMessages: 2,
       minImages: 0,
       maxImages: 2,
@@ -484,6 +500,8 @@ describe('auto tag prompt', () => {
   it('gives NAI V5 a Base/character slot block with no adjacency-binding wording', async () => {
     const options: AutoTagSettings = {
       enabled: true,
+      minTokensEnabled: false,
+      minTokens: 200,
       contextMessages: 2,
       minImages: 0,
       maxImages: 2,
@@ -546,6 +564,8 @@ describe('auto tag prompt', () => {
   it('lets unprofiled characters enter the frame on the NAI V5 path', async () => {
     const options: AutoTagSettings = {
       enabled: true,
+      minTokensEnabled: false,
+      minTokens: 200,
       contextMessages: 2,
       minImages: 0,
       maxImages: 2,
@@ -615,6 +635,8 @@ describe('auto tag prompt', () => {
     async model => {
       const options: AutoTagSettings = {
         enabled: true,
+        minTokensEnabled: false,
+        minTokens: 200,
         contextMessages: 2,
         minImages: 0,
         maxImages: 2,
@@ -664,6 +686,8 @@ describe('auto tag prompt', () => {
   it('teaches NAI V5 the visual-completion doctrine its slots depend on', async () => {
     const options: AutoTagSettings = {
       enabled: true,
+      minTokensEnabled: false,
+      minTokens: 200,
       contextMessages: 2,
       minImages: 0,
       maxImages: 2,
@@ -704,6 +728,8 @@ describe('auto tag prompt', () => {
   it('gives NAI 4 the multi-character binding rules and a worked example', async () => {
     const options: AutoTagSettings = {
       enabled: true,
+      minTokensEnabled: false,
+      minTokens: 200,
       contextMessages: 2,
       minImages: 0,
       maxImages: 2,
@@ -745,6 +771,8 @@ describe('auto tag prompt', () => {
   it('has the library dictate copied field values instead of @ placeholders', async () => {
     const options: AutoTagSettings = {
       enabled: true,
+      minTokensEnabled: false,
+      minTokens: 200,
       contextMessages: 2,
       minImages: 0,
       maxImages: 2,
@@ -769,6 +797,8 @@ describe('auto tag prompt', () => {
   it('forbids poses and scenes from entering the appearance profile', async () => {
     const options: AutoTagSettings = {
       enabled: true,
+      minTokensEnabled: false,
+      minTokens: 200,
       contextMessages: 2,
       minImages: 0,
       maxImages: 2,
@@ -786,6 +816,8 @@ describe('auto tag prompt', () => {
   it('keeps first-appearance profiling enabled when BaiBai Book memory exists', async () => {
     const options: AutoTagSettings = {
       enabled: true,
+      minTokensEnabled: false,
+      minTokens: 200,
       contextMessages: 2,
       minImages: 0,
       maxImages: 2,
@@ -811,6 +843,8 @@ describe('auto tag prompt', () => {
   it('uses the dedicated NAI V5 Base and Character Prompt contract', async () => {
     const options: AutoTagSettings = {
       enabled: true,
+      minTokensEnabled: false,
+      minTokens: 200,
       contextMessages: 2,
       minImages: 0,
       maxImages: 2,
@@ -846,6 +880,8 @@ describe('auto tag prompt', () => {
   it('reserves an expression/gaze slot in the tag ordering of both tag-based backends', async () => {
     const options: AutoTagSettings = {
       enabled: true,
+      minTokensEnabled: false,
+      minTokens: 200,
       contextMessages: 2,
       minImages: 0,
       maxImages: 2,
@@ -881,6 +917,8 @@ describe('auto tag prompt', () => {
   it('binds per-character expression, gaze and body type in multi-character ComfyUI tags', async () => {
     const options: AutoTagSettings = {
       enabled: true,
+      minTokensEnabled: false,
+      minTokens: 200,
       contextMessages: 2,
       minImages: 0,
       maxImages: 2,
@@ -919,6 +957,8 @@ describe('auto tag prompt', () => {
   it('makes the per-image slot block demand canonical danbooru expression words', async () => {
     const options: AutoTagSettings = {
       enabled: true,
+      minTokensEnabled: false,
+      minTokens: 200,
       contextMessages: 2,
       minImages: 0,
       maxImages: 2,
@@ -953,6 +993,8 @@ describe('auto tag prompt', () => {
   it('requests per-image negative tags only when the ComfyUI workflow uses %negative_prompt%', async () => {
     const options: AutoTagSettings = {
       enabled: true,
+      minTokensEnabled: false,
+      minTokens: 200,
       contextMessages: 2,
       minImages: 0,
       maxImages: 2,
@@ -995,6 +1037,8 @@ describe('auto tag prompt', () => {
   it('简易模式的动态负面词门槛由模板决定:checkpoint/anima 请求,flux 不请求', async () => {
     const options: AutoTagSettings = {
       enabled: true,
+      minTokensEnabled: false,
+      minTokens: 200,
       contextMessages: 2,
       minImages: 0,
       maxImages: 2,
@@ -1058,6 +1102,8 @@ describe('NAI「生成自然语言」开关与渠道画幅锁', () => {
   function options(overrides: Partial<AutoTagPrompts> = {}): AutoTagSettings {
     return {
       enabled: true,
+      minTokensEnabled: false,
+      minTokens: 200,
       contextMessages: 2,
       minImages: 0,
       maxImages: 2,

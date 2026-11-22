@@ -11,6 +11,7 @@ import { beginGeneration, clearGeneration, consumeGeneration } from '@/autoTag/g
 import { autoTagProfile, buildAutoTagMessages } from '@/autoTag/prompt';
 import { rebaseImagePositions, type RebaseReport } from '@/autoTag/rebase';
 import { buildSlotTaskNote } from '@/autoTag/slotPlan';
+import { checkMinBodyTokens } from '@/autoTag/tokenGate';
 import {
   BBI_CHAR_EXTRA_KEY,
   CHAR_TAG_FIELDS,
@@ -204,6 +205,8 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> 
     chatId: context?.getCurrentChatId?.() ?? '',
     extensionEnabled: settings.enabled,
     autoTagEnabled: settings.autoTag.enabled,
+    autoTagMinTokensEnabled: settings.autoTag.minTokensEnabled,
+    autoTagMinTokens: settings.autoTag.minTokens,
   });
   if (!context) {
     abort(floor, 'missing-context', opts.manual, 'SillyTavern 还没就绪，请稍后重试');
@@ -307,6 +310,37 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> 
   if (!opts.manual && processed.has(identity)) {
     diagnostic('runForFloor:skip', { floor, reason: 'already-processed', chatId, swipeId, identity });
     return;
+  }
+  if (!opts.manual && settings.autoTag.minTokensEnabled) {
+    const bodyText = preparedTarget.segments.map(segment => segment.text).join('\n\n');
+    const gate = await checkMinBodyTokens(
+      bodyText,
+      settings.autoTag.minTokens,
+      context.getTokenCountAsync,
+    );
+    if ((getContext()?.getCurrentChatId?.() ?? '') !== chatId) {
+      diagnostic('runForFloor:skip', { floor, reason: 'chat-changed-during-token-check', chatId });
+      return;
+    }
+    if (!gate.passed) {
+      diagnostic('runForFloor:skip', {
+        floor,
+        reason: 'body-tokens-too-few',
+        chatId,
+        swipeId,
+        tokens: gate.tokens,
+        threshold: gate.threshold,
+        source: gate.source,
+      });
+      console.info(
+        `[柏宝绘] 第 ${floor} 楼清洗后正文约 ${gate.tokens} tokens（未大于阈值 ${gate.threshold}），跳过自动生成 tag`,
+      );
+      return;
+    }
+    if (processed.has(identity)) {
+      diagnostic('runForFloor:skip', { floor, reason: 'already-processed', chatId, swipeId, identity });
+      return;
+    }
   }
   processed.add(identity);
   diagnostic('runForFloor:start', {

@@ -561,9 +561,15 @@ NVWA 不提供制造化学、生物或核武器所需的信息，也不编写、
 </nvwa_safety_guardrails>
 </nvwa_standalone_core>`;
 
+export const DEFAULT_AUTO_TAG_MIN_TOKENS = 200;
+
 export interface AutoTagSettings {
   /** 新 AI 正文落地后自动请求模型。 */
   enabled: boolean;
+  /** 是否开启正文最少 token 门槛（仅自动触发时生效；手动点按钮不受限）。 */
+  minTokensEnabled: boolean;
+  /** 清洗后的正文 token 须严格大于此值才发送自动 tag 请求。 */
+  minTokens: number;
   /** 发送最近多少个 AI 故事楼及其间 user 楼的清洗后正文；目标楼计入数量。 */
   contextMessages: number;
   /** 单楼要求模型返回的最少画面数；0 = 允许没有值得绘制的画面。 */
@@ -1458,6 +1464,8 @@ function defaults(): ImageSettings {
     assignments: { tagGen: '' },
     autoTag: {
       enabled: true,
+      minTokensEnabled: false,
+      minTokens: DEFAULT_AUTO_TAG_MIN_TOKENS,
       contextMessages: 2,
       minImages: 0,
       maxImages: 2,
@@ -2292,6 +2300,14 @@ function normalize(raw: unknown): ImageSettings {
       : d.autoTag.minImages;
   merged.autoTag = {
     enabled: typeof rt.enabled === 'boolean' ? rt.enabled : d.autoTag.enabled,
+    minTokensEnabled:
+      typeof rt.minTokensEnabled === 'boolean'
+        ? rt.minTokensEnabled
+        : d.autoTag.minTokensEnabled,
+    minTokens:
+      typeof rt.minTokens === 'number' && Number.isFinite(rt.minTokens)
+        ? Math.max(1, Math.floor(rt.minTokens))
+        : d.autoTag.minTokens,
     contextMessages:
       typeof rt.contextMessages === 'number' && Number.isFinite(rt.contextMessages)
         ? Math.max(1, Math.floor(rt.contextMessages))

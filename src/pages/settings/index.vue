@@ -8,6 +8,7 @@ import ModalMask from '@/components/ModalMask.vue';
 import { fetchModels, testChannel } from '@/api/client';
 import {
   BACKENDS,
+  DEFAULT_AUTO_TAG_MIN_TOKENS,
   DEFAULT_JAILBREAK_PROMPT,
   DEFAULT_NAI_V5_SPEC,
   DEFAULT_NAI_V5_THINKING,
@@ -109,6 +110,11 @@ const showKey = ref(false);
 
 function normalizeAutoTagNumbers(changed?: 'minImages' | 'maxImages' | Event) {
   settings.autoTag.contextMessages = Math.max(1, Math.floor(Number(settings.autoTag.contextMessages) || 1));
+  const rawMinTokens = settings.autoTag.minTokens;
+  settings.autoTag.minTokens =
+    typeof rawMinTokens === 'number' && Number.isFinite(rawMinTokens)
+      ? Math.max(1, Math.floor(rawMinTokens))
+      : DEFAULT_AUTO_TAG_MIN_TOKENS;
   let minImages = Math.max(0, Math.floor(Number(settings.autoTag.minImages) || 0));
   let maxImages = Math.max(1, Math.floor(Number(settings.autoTag.maxImages) || 1));
   // 用户抬高下限时顺带抬高上限;用户压低上限时顺带压低下限。
@@ -732,6 +738,29 @@ async function confirmUpdate() {
           />
         </label>
         <p class="bbi-field-hint">副 API 请求失败或返回无法解析时自动重试；0 = 不重试，最多 5 次。</p>
+
+        <label class="bbi-switch-row">
+          <span class="bbi-field-label">正文最少 token 门槛</span>
+          <input v-model="settings.autoTag.minTokensEnabled" type="checkbox" class="bbi-checkbox" />
+        </label>
+        <p class="bbi-field-hint">
+          开启后，仅当清洗后的本楼正文 token 数大于下方设定值时才自动请求 API，避免正文截断、道歉或报错时发出多余请求；手动点楼层按钮不受限制。
+        </p>
+
+        <label v-if="settings.autoTag.minTokensEnabled" class="bbi-num-row">
+          <span class="bbi-field-label">正文最少 token 数</span>
+          <input
+            v-model.number="settings.autoTag.minTokens"
+            class="bbi-input bbi-num"
+            type="number"
+            min="1"
+            step="1"
+            @change="normalizeAutoTagNumbers"
+          />
+        </label>
+        <p v-if="settings.autoTag.minTokensEnabled" class="bbi-field-hint">
+          按主界面当前分词器统计清洗后的正文（不含思维链与自定义清洗标签）；正文 token 须严格大于此值才触发自动生成 tag。
+        </p>
       </Collapsible>
 
       <!-- 排除角色:名单与柏宝书共享(见 state/settings.ts 的共享存储),任一端改动自动同步 -->
