@@ -5,8 +5,10 @@ type Handler = (...args: unknown[]) => void;
 const mocks = vi.hoisted(() => ({
   context: null as Record<string, any> | null,
   requestViaMainApi: vi.fn(),
+  requestViaPreset: vi.fn(),
   requestCompletion: vi.fn(),
   buildAutoTagMessages: vi.fn(),
+  buildPresetWorldInfoScanPrompts: vi.fn(() => []),
   readBookMemory: vi.fn(),
   applyMessageText: vi.fn(),
 }));
@@ -25,7 +27,9 @@ vi.mock('@/st/context', () => ({
 
 vi.mock('@/api/client', () => ({
   requestViaMainApi: mocks.requestViaMainApi,
+  requestViaPreset: mocks.requestViaPreset,
   requestCompletion: mocks.requestCompletion,
+  isStPresetAvailable: vi.fn(() => null),
 }));
 
 vi.mock('@/autoTag/prompt', () => ({
@@ -37,6 +41,7 @@ vi.mock('@/autoTag/prompt', () => ({
     lockedSize: null,
   }),
   buildAutoTagMessages: mocks.buildAutoTagMessages,
+  buildPresetWorldInfoScanPrompts: mocks.buildPresetWorldInfoScanPrompts,
 }));
 
 vi.mock('@/autoTag/bookMemory', () => ({
@@ -104,8 +109,10 @@ describe('自动生成 tag 正文最少 token 门槛', () => {
       opts?.validate?.('{"changes":[],"images":[]}');
       return '{"changes":[],"images":[]}';
     });
+    mocks.requestViaPreset.mockReset();
     mocks.requestCompletion.mockReset();
     mocks.buildAutoTagMessages.mockReset().mockResolvedValue([{ role: 'user', content: 'test' }]);
+    mocks.buildPresetWorldInfoScanPrompts.mockReset().mockReturnValue([]);
     mocks.readBookMemory.mockReset().mockReturnValue(null);
     mocks.applyMessageText.mockReset().mockResolvedValue('saved');
   });
@@ -137,6 +144,7 @@ describe('自动生成 tag 正文最少 token 门槛', () => {
     expect(getTokenCountAsync).toHaveBeenCalledWith('抱歉，我无法生成该内容。');
     expect(mocks.buildAutoTagMessages).not.toHaveBeenCalled();
     expect(mocks.requestViaMainApi).not.toHaveBeenCalled();
+    expect(mocks.requestViaPreset).not.toHaveBeenCalled();
   });
 
   it('开启门槛且清洗后正文 token 严格大于阈值时正常发送 API 请求', async () => {
