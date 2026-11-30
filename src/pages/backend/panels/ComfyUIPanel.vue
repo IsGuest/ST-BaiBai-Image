@@ -29,13 +29,17 @@ import Icon from '@/components/Icon.vue';
 import ModalMask from '@/components/ModalMask.vue';
 import {
   activeComfyPreset,
+  BUILTIN_COMFY_COMIC_ID,
+  BUILTIN_COMFY_ILLUST_ID,
   BUILTIN_COMFY_PROMPT_SETS,
+  BUILTIN_COMFY_WORKFLOWS,
   builtinComfyPromptSet,
   COMFY_KINDS,
   comfyPromptSetFor,
   comfyServerFor,
   effectiveComfyConn,
   isBuiltinComfyPromptSet,
+  isBuiltinComfyWorkflow,
   newComfyPromptSet,
   newComfyServer,
   newComfyWorkflow,
@@ -100,15 +104,20 @@ function plansUsingServer(id: string): ComfyWorkflowPreset[] {
   return settings.comfyui.workflows.filter(w => comfyServerFor(w).id === id);
 }
 function plansUsingPromptSet(id: string): ComfyWorkflowPreset[] {
-  return settings.comfyui.workflows.filter(w => comfyPromptSetFor(w).id === id);
+  return workflowLibrary.value.filter(w => comfyPromptSetFor(w).id === id);
 }
 
 /* ============ 出图方案 ============ */
 
+const workflowLibrary = computed<ComfyWorkflowPreset[]>(() => [
+  ...settings.comfyui.workflows,
+  ...BUILTIN_COMFY_WORKFLOWS,
+]);
+
 /** 当前(出图用的)方案:存的 id 悬空时 activeComfyPreset 回落第一条,列表的选中点也跟着它走。 */
 const active = computed(() => activeComfyPreset());
 
-/** 只剩一套时不给删:workflows 恒非空是全局不变式,禁用比「点了没反应」诚实。 */
+/** 只剩一套用户方案时不给删:workflows 恒非空是全局不变式,禁用比「点了没反应」诚实。 */
 const canRemove = computed(() => settings.comfyui.workflows.length > 1);
 
 function switchTo(preset: { id: string }) {
@@ -121,11 +130,12 @@ function switchTo(preset: { id: string }) {
  */
 const editingPlanId = ref('');
 const plan = computed(
-  () => settings.comfyui.workflows.find(w => w.id === editingPlanId.value) ?? active.value,
+  () => workflowLibrary.value.find(w => w.id === editingPlanId.value) ?? active.value,
 );
 const planOpen = computed(
-  () => !!editingPlanId.value && settings.comfyui.workflows.some(w => w.id === editingPlanId.value),
+  () => !!editingPlanId.value && workflowLibrary.value.some(w => w.id === editingPlanId.value),
 );
+const planReadonly = computed(() => isBuiltinComfyWorkflow(plan.value.id));
 
 function openPlan(preset: { id: string }) {
   editingPlanId.value = preset.id;
@@ -150,6 +160,7 @@ function duplicateWorkflow(source: ComfyWorkflowPreset) {
     ...source,
     id: newComfyWorkflow().id,
     name: `${source.name || '未命名方案'} 副本`,
+    serverId: source.serverId || comfyServerFor(source).id,
     simple: {
       ...source.simple,
       loras: source.simple.loras.map(lora => ({ ...lora })),
@@ -161,7 +172,18 @@ function duplicateWorkflow(source: ComfyWorkflowPreset) {
   openPlan(preset);
 }
 
+function forkBuiltinWorkflowInEditor() {
+  if (!planReadonly.value) return;
+  duplicateWorkflow(plan.value);
+}
+
+function workflowRemoveTitle(preset: ComfyWorkflowPreset): string {
+  if (isBuiltinComfyWorkflow(preset.id)) return '内置方案不能删除';
+  return canRemove.value ? '删除这套方案' : '至少要保留一套方案';
+}
+
 function askRemoveWorkflow(preset: ComfyWorkflowPreset) {
+  if (isBuiltinComfyWorkflow(preset.id)) return;
   pendingDelete.value = { type: 'plan', id: preset.id, name: preset.name || '未命名方案' };
 }
 
@@ -315,17 +337,21 @@ function openPlanPromptSet() {
 
 /** 新建与复制都走「先开草稿、完成才入库」;来源为空即新建(预填同类型内置)。 */
 function startNewPromptSet(kind: ComfyKind, source: ComfyPromptSet | null = null, planId = '') {
-  const base = source && !isBuiltinComfyPromptSet(source.id) ? `${source.name} 副本` : `我的${kindLabel(kind)}提示词`;
+  const isGenericBuiltin =
+    source && (source.id === BUILTIN_COMFY_ILLUST_ID || source.id === BUILTIN_COMFY_COMIC_ID);
+  const base = source && !isGenericBuiltin ? `${source.name} 副本` : `我的${kindLabel(kind)}提示词`;
   const set = newComfyPromptSet(kind, uniquePromptSetName(base));
   editingPrompt.value = { id: set.id, kind, readonly: false, isNew: true, planId };
   loadPromptDraft(source ?? set, set.name);
 }
 
-/** 内置弹窗里的「复制为自定义」:原地转成新建草稿,内容即内置原文,方案关联一并带过去。 */
+/** 内置弹窗里的「复制为自定义」:原地转成新建草稿,内容即当前内置原文,方案关联一并带过去。 */
 function forkBuiltinInEditor() {
   const e = editingPrompt.value;
   if (!e) return;
-  startNewPromptSet(e.kind, builtinComfyPromptSet(e.kind), e.planId);
+  const source =
+    BUILTIN_COMFY_PROMPT_SETS.find(p => p.id === e.id) ?? builtinComfyPromptSet(e.kind);
+  startNewPromptSet(e.kind, source, e.planId);
 }
 
 function closePromptSet() {
@@ -729,7 +755,7 @@ function applyAssist() {
         <!-- 只是一张列表:点行切换出图用的方案,点 ✎ 才弹出它的全部设置 -->
         <div class="grp" role="radiogroup" aria-label="出图方案">
           <div
-            v-for="w in settings.comfyui.workflows"
+            v-for="w in workflowLibrary"
             :key="w.id"
             class="grp-item plan-item"
             :class="{ 'is-on': w.id === active.id }"
@@ -744,10 +770,17 @@ function applyAssist() {
             >
               <span class="plan-radio" aria-hidden="true"></span>
               <span class="item-name">{{ w.name || '未命名方案' }}</span>
+              <span v-if="isBuiltinComfyWorkflow(w.id)" class="kind-tag is-builtin">内置</span>
             </button>
             <span class="item-ops">
-              <button class="icon-btn" type="button" title="编辑这套方案" aria-label="编辑这套方案" @click="openPlan(w)">
-                <Icon name="edit" :size="14" />
+              <button
+                class="icon-btn"
+                type="button"
+                :title="isBuiltinComfyWorkflow(w.id) ? '查看这套方案' : '编辑这套方案'"
+                :aria-label="isBuiltinComfyWorkflow(w.id) ? '查看这套方案' : '编辑这套方案'"
+                @click="openPlan(w)"
+              >
+                <Icon :name="isBuiltinComfyWorkflow(w.id) ? 'eye' : 'edit'" :size="14" />
               </button>
               <button
                 class="icon-btn"
@@ -761,8 +794,8 @@ function applyAssist() {
               <button
                 class="icon-btn is-danger"
                 type="button"
-                :disabled="!canRemove"
-                :title="canRemove ? '删除这套方案' : '至少要保留一套方案'"
+                :disabled="isBuiltinComfyWorkflow(w.id) || !canRemove"
+                :title="workflowRemoveTitle(w)"
                 aria-label="删除这套方案"
                 @click="askRemoveWorkflow(w)"
               >
@@ -926,13 +959,17 @@ function applyAssist() {
 
     <!-- ===== 方案编辑弹窗:全部设置按「来源 / 画面 / 工作流」分组,改动即时生效 ===== -->
     <ModalMask :open="planOpen" @close="closePlan">
-      <div v-if="planOpen" class="bbi-modal plan-modal" role="dialog" aria-modal="true" aria-label="编辑出图方案">
+      <div v-if="planOpen" class="bbi-modal plan-modal" role="dialog" aria-modal="true" :aria-label="planReadonly ? '查看出图方案' : '编辑出图方案'">
         <header class="bbi-modal-head">
-          <span class="bbi-modal-title">编辑方案</span>
+          <span class="bbi-modal-title">{{ planReadonly ? '查看方案' : '编辑方案' }}</span>
           <button class="bbi-icon-mini" type="button" title="关闭" aria-label="关闭" @click="closePlan">
             <Icon name="close" />
           </button>
         </header>
+
+        <p v-if="planReadonly" class="bbi-modal-label ps-impact">
+          内置方案只读，随插件版本更新；渠道默认使用当前第一台。想改设置可点下方「复制为自定义」。
+        </p>
 
         <input
           v-model="plan.name"
@@ -941,6 +978,7 @@ function applyAssist() {
           placeholder="方案名称"
           spellcheck="false"
           aria-label="方案名称"
+          :readonly="planReadonly"
         />
 
         <section class="grp-sec">
@@ -957,7 +995,8 @@ function applyAssist() {
                   type="button"
                   role="radio"
                   :aria-checked="plan.kind === opt.value"
-                  @click="setKind(opt.value)"
+                  :disabled="planReadonly"
+                  @click="!planReadonly && setKind(opt.value)"
                 >
                   {{ opt.label }}
                 </button>
@@ -969,6 +1008,7 @@ function applyAssist() {
                 class="grp-ctl-w"
                 v-model="planServerId"
                 :options="serverOptions"
+                :disabled="planReadonly"
                 aria-label="方案使用的渠道"
               />
             </div>
@@ -979,6 +1019,7 @@ function applyAssist() {
                   class="grp-ctl-w is-short"
                   v-model="planPromptSetId"
                   :options="promptOptions"
+                  :disabled="planReadonly"
                   aria-label="方案使用的提示词"
                 />
                 <button
@@ -1017,7 +1058,8 @@ function applyAssist() {
                   type="button"
                   role="radio"
                   :aria-checked="plan.orientationLock === opt.value"
-                  @click="plan.orientationLock = opt.value"
+                  :disabled="planReadonly"
+                  @click="!planReadonly && (plan.orientationLock = opt.value)"
                 >
                   {{ opt.label }}
                 </button>
@@ -1032,6 +1074,7 @@ function applyAssist() {
                 list="comfy-portrait-presets"
                 placeholder="832×1216"
                 spellcheck="false"
+                :readonly="planReadonly"
               />
             </label>
             <label class="grp-row">
@@ -1043,6 +1086,7 @@ function applyAssist() {
                 list="comfy-landscape-presets"
                 placeholder="1216×832"
                 spellcheck="false"
+                :readonly="planReadonly"
               />
             </label>
             <!-- 漫画不生成自然语言(autoTagProfile 同步强制关),开关藏起来而非禁用:禁用会让人以为还能打开 -->
@@ -1051,7 +1095,7 @@ function applyAssist() {
                 生成自然语言
                 <small class="grp-sub">{{ nlHint }}</small>
               </span>
-              <input v-model="plan.naturalLanguage" type="checkbox" class="bbi-checkbox" />
+              <input v-model="plan.naturalLanguage" type="checkbox" class="bbi-checkbox" :disabled="planReadonly" />
             </label>
           </div>
           <p class="grp-foot">「自动」由 AI 按画面定横竖;锁定后这套方案每张都按该方向出,AI 也按此构图。</p>
@@ -1087,7 +1131,8 @@ function applyAssist() {
                   type="button"
                   role="radio"
                   :aria-checked="plan.mode === opt.value"
-                  @click="plan.mode = opt.value"
+                  :disabled="planReadonly"
+                  @click="!planReadonly && (plan.mode = opt.value)"
                 >
                   {{ opt.label }}
                 </button>
@@ -1164,10 +1209,11 @@ function applyAssist() {
                   :rows="8"
                   :max-rows="24"
                   mono
+                  :readonly="planReadonly"
                   placeholder='{"3": {"class_type": "KSampler", ...}, ...}'
                 />
               </div>
-              <div class="grp-row">
+              <div v-if="!planReadonly" class="grp-row">
                 <span class="grp-label">
                   自动填占位符
                   <small class="grp-sub">AI 认出提示词、种子、尺寸等节点;节点与模型名会发给设置页「生成 tag 使用」的 API</small>
@@ -1323,8 +1369,11 @@ function applyAssist() {
         <footer class="bbi-modal-foot">
           <span v-if="plan.id === active.id" class="plan-current"><Icon name="check" :size="13" /> 当前方案</span>
           <button v-else class="bbi-btn" type="button" @click="switchTo(plan)">设为当前方案</button>
+          <button v-if="planReadonly" class="bbi-btn" type="button" @click="forkBuiltinWorkflowInEditor">
+            <Icon name="copy" /> 复制为自定义
+          </button>
           <span class="bbi-modal-foot-spacer"></span>
-          <button class="bbi-btn bbi-btn-primary" type="button" @click="closePlan">完成</button>
+          <button class="bbi-btn bbi-btn-primary" type="button" @click="closePlan">{{ planReadonly ? '关闭' : '完成' }}</button>
         </footer>
       </div>
     </ModalMask>
@@ -1754,6 +1803,11 @@ function applyAssist() {
 .kind-tag.is-comic {
   color: var(--bbi-warning);
   background: var(--bbi-warning-soft);
+}
+.kind-tag.is-builtin {
+  color: var(--bbi-ink-soft);
+  background: var(--bbi-surface-2);
+  border: 1px solid var(--bbi-line);
 }
 
 /* 渠道行:名称定宽 + 地址吃满 + 两个操作(放在 .grp-item 之后,覆盖其 flex) */

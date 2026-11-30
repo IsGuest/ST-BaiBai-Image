@@ -18,6 +18,14 @@ import {
   vibeMetaFromData,
 } from '@/backends/vibeStore';
 import { getContext } from '@/st/context';
+import {
+  BUILTIN_COMFY_WF_MOSS_MANMAN_ID,
+  BUILTIN_COMFY_WORKFLOWS,
+  BUILTIN_MOSS_COMIC_ID,
+  BUILTIN_MOSS_COMIC_WF_ID,
+  BUILTIN_MOSS_ILLUST_ID,
+  EXTRA_BUILTIN_COMFY_PROMPT_SETS,
+} from '@/state/builtinComfy';
 import { reactive, watch } from 'vue';
 
 /**
@@ -1324,6 +1332,13 @@ E. 自查
 
 export const BUILTIN_COMFY_ILLUST_ID = 'builtin_illust';
 export const BUILTIN_COMFY_COMIC_ID = 'builtin_comic';
+export {
+  BUILTIN_COMFY_WF_MOSS_MANMAN_ID,
+  BUILTIN_COMFY_WORKFLOWS,
+  BUILTIN_MOSS_COMIC_ID,
+  BUILTIN_MOSS_COMIC_WF_ID,
+  BUILTIN_MOSS_ILLUST_ID,
+};
 
 /**
  * 内置提示词:不入库、只读,按 id 解析(同 BUILTIN_NAI_ARTISTS 的口径)。
@@ -1344,10 +1359,15 @@ export const BUILTIN_COMFY_PROMPT_SETS: readonly ComfyPromptSet[] = [
     spec: DEFAULT_COMFY_COMIC_SPEC,
     thinking: DEFAULT_COMFY_COMIC_THINKING,
   },
+  ...EXTRA_BUILTIN_COMFY_PROMPT_SETS,
 ];
 
 export function isBuiltinComfyPromptSet(id: string): boolean {
   return BUILTIN_COMFY_PROMPT_SETS.some(p => p.id === id);
+}
+
+export function isBuiltinComfyWorkflow(id: string): boolean {
+  return BUILTIN_COMFY_WORKFLOWS.some(w => w.id === id);
 }
 
 /** 某类型的内置提示词(两类各恰好一套)。 */
@@ -1599,7 +1619,13 @@ export function getTagGenChannel(): ApiChannel | null {
  */
 export function activeComfyPreset(): ComfyWorkflowPreset {
   const list = settings.comfyui.workflows;
-  return list.find(w => w.id === settings.comfyui.activeWorkflowId) ?? list[0] ?? newComfyWorkflow();
+  const id = settings.comfyui.activeWorkflowId;
+  return (
+    list.find(w => w.id === id) ??
+    BUILTIN_COMFY_WORKFLOWS.find(w => w.id === id) ??
+    list[0] ??
+    newComfyWorkflow()
+  );
 }
 
 /** 画幅锁选项(顺序即分段按钮顺序);NAI 渠道与 ComfyUI 每套工作流的面板共用这一份。 */
@@ -1773,8 +1799,9 @@ function normalizeWorkflowPreset(raw: unknown, seq: number): ComfyWorkflowPreset
   const o = (raw ?? {}) as Partial<ComfyWorkflowPreset>;
   const size = (value: unknown, def: string) =>
     typeof value === 'string' && value.trim() ? value : def;
+  const validId = typeof o.id === 'string' && o.id && !isBuiltinComfyWorkflow(o.id);
   return {
-    id: typeof o.id === 'string' && o.id ? o.id : `wf_${Date.now()}_${seq}`,
+    id: validId ? (o.id as string) : `wf_${Date.now()}_${seq}`,
     name: typeof o.name === 'string' && o.name ? o.name : DEFAULT_WORKFLOW_NAME,
     // 存量方案没有 kind → 插画(漫画是新增类型);引用的有效性在 normalizeComfyUI 收尾统一修
     kind: o.kind === 'comic' ? 'comic' : 'illustration',
@@ -1885,7 +1912,8 @@ function normalizeComfyUI(
 
   // 指向已删条目(或压根没存)时回落第一条:悬空 id 会让面板显示空白、出图取不到工作流
   const activeWorkflowId =
-    typeof o.activeWorkflowId === 'string' && workflows.some(w => w.id === o.activeWorkflowId)
+    typeof o.activeWorkflowId === 'string' &&
+    (workflows.some(w => w.id === o.activeWorkflowId) || isBuiltinComfyWorkflow(o.activeWorkflowId))
       ? o.activeWorkflowId
       : workflows[0].id;
 
