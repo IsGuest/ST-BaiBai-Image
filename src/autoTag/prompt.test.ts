@@ -39,10 +39,14 @@ function prompts(overrides: Partial<AutoTagPrompts> = {}): AutoTagPrompts {
  * ComfyUI 的规范与思维链不在 autoTag.prompts 里了(那两个键只剩迁移来源):
  * 装一套用户提示词并让当前方案引用它。返回复位函数(settings 是模块级单例)。
  */
-function useComfyPromptSet(texts: { spec?: string; thinking?: string }): () => void {
+function useComfyPromptSet(texts: { spec?: string; thinking?: string; nlOnly?: boolean }): () => void {
   const preset = activeComfyPreset();
   const saved = { promptSetId: preset.promptSetId, kind: preset.kind, sets: settings.comfyui.promptSets };
-  const set = { ...newComfyPromptSet('illustration', '测试'), spec: texts.spec ?? '', thinking: texts.thinking ?? '' };
+  const set = {
+    ...newComfyPromptSet('illustration', '测试', Boolean(texts.nlOnly)),
+    spec: texts.spec ?? '',
+    thinking: texts.thinking ?? '',
+  };
   settings.comfyui.promptSets = [...saved.sets, set];
   preset.kind = 'illustration';
   preset.promptSetId = set.id;
@@ -1287,26 +1291,35 @@ describe('NAI「生成自然语言」开关与渠道画幅锁', () => {
       activeNaiPlan().model = 'nai-diffusion-4-5-full';
       activeNaiPlan().naturalLanguage = true;
       activeNaiPlan().orientationLock = 'auto';
-      expect(autoTagProfile()).toEqual({ naiCharPrompts: true, nl: true, lockedSize: null, comic: false });
+      expect(autoTagProfile()).toEqual({ naiCharPrompts: true, nl: true, nlOnly: false, lockedSize: null, comic: false });
 
       activeNaiPlan().naturalLanguage = false;
       activeNaiPlan().orientationLock = 'portrait';
-      expect(autoTagProfile()).toEqual({ naiCharPrompts: true, nl: false, lockedSize: 'portrait', comic: false });
+      expect(autoTagProfile()).toEqual({ naiCharPrompts: true, nl: false, nlOnly: false, lockedSize: 'portrait', comic: false });
 
       // 单串分支(NAI4)的协议本来就不写 nl,开关对它不起作用
       activeNaiPlan().model = 'nai-diffusion-4-full';
       activeNaiPlan().naturalLanguage = true;
-      expect(autoTagProfile()).toMatchObject({ naiCharPrompts: false, nl: false });
+      expect(autoTagProfile()).toMatchObject({ naiCharPrompts: false, nl: false, nlOnly: false });
 
       // ComfyUI:自然语言与画幅锁都取当前工作流
       settings.defaultBackend = 'comfyui';
       state.preset.naturalLanguage = true;
       state.preset.orientationLock = 'landscape';
-      expect(autoTagProfile()).toEqual({ naiCharPrompts: false, nl: true, lockedSize: 'landscape', comic: false });
+      expect(autoTagProfile()).toEqual({ naiCharPrompts: false, nl: true, nlOnly: false, lockedSize: 'landscape', comic: false });
 
       state.preset.naturalLanguage = false;
       state.preset.orientationLock = 'auto';
-      expect(autoTagProfile()).toEqual({ naiCharPrompts: false, nl: false, lockedSize: null, comic: false });
+      expect(autoTagProfile()).toEqual({ naiCharPrompts: false, nl: false, nlOnly: false, lockedSize: null, comic: false });
+
+      // ComfyUI 插画 + nlOnly:即使方案本身开着 naturalLanguage,profile.nl 仍强制为 false
+      const restoreNlOnly = useComfyPromptSet({ nlOnly: true });
+      try {
+        state.preset.naturalLanguage = true;
+        expect(autoTagProfile()).toEqual({ naiCharPrompts: false, nl: false, nlOnly: true, lockedSize: null, comic: false });
+      } finally {
+        restoreNlOnly();
+      }
     } finally {
       state.restore();
     }
@@ -1434,6 +1447,83 @@ describe('NAI「生成自然语言」开关与渠道画幅锁', () => {
     } finally {
       state.preset.kind = savedKind;
       state.preset.promptSetId = savedSet;
+      state.restore();
+    }
+  });
+
+  it('ComfyUI nlOnly:跳过 DEFAULT_COMFY_NL_SPEC 注入，示例无 nl 键，协议切为纯英文自然语言与无括号转义', async () => {
+    const state = snapshot();
+    const oldWorkflow = state.preset.workflow;
+    const restoreSet = useComfyPromptSet({
+      nlOnly: true,
+      spec: 'MY-NLONLY-SPEC\n{{nl}}\n{{#nl}}LEGACY-DOUBLE-TRACK{{/nl}}{{^nl}}NLONLY-SECTION{{/nl}}',
+      thinking: 'MY-THINK{{#nl}} DROP-NL{{/nl}}{{^nl}} KEEP-NLONLY{{/nl}}',
+    });
+    try {
+      settings.defaultBackend = 'comfyui';
+      state.preset.naturalLanguage = true;
+      state.preset.orientationLock = 'auto';
+      state.preset.workflow = JSON.stringify({
+        '6': { class_type: 'CLIPTextEncode', inputs: { text: '%prompt%', negative: '%negative_prompt%' } },
+      });
+      const messages = await buildAutoTagMessages(context(), 1, options(), null);
+      const spec = pick(messages, 'MY-NLONLY-SPEC');
+      const contract = pick(messages, CONTRACT_MARK);
+      const thinking = pick(messages, 'MY-THINK');
+
+      // 不展开也不追加 DEFAULT_COMFY_NL_SPEC
+      expect(spec).not.toContain('DEFAULT_COMFY_NL_SPEC');
+      expect(spec).not.toContain('nl（JSON 的 nl 键）');
+      expect(spec).not.toContain('{{nl}}');
+      expect(spec).not.toContain('LEGACY-DOUBLE-TRACK');
+      expect(spec).toContain('NLONLY-SECTION');
+      expect(thinking).toContain('KEEP-NLONLY');
+      expect(thinking).not.toContain('DROP-NL');
+
+      // 示例 JSON 只有 tag 键（英文自然语言）+ 空 negative + size，不出现 nl 键
+      expect(contract).toContain(
+        '"tag":"Medium shot of a girl with long silver hair and red eyes wearing a white dress, standing by a sunlit window."',
+      );
+      expect(contract).toContain('"negative":""');
+      expect(contract).not.toContain('"nl":');
+
+      // 协议改用单键纯自然语言口径，不含 SDXL 括号转义与逗号 tag 串要求
+      expect(contract).toContain('单键纯自然语言输出');
+      expect(contract).toContain('禁止逗号分隔的 danbooru tag 串');
+      expect(contract).not.toContain('按规范转义括号');
+      expect(contract).not.toContain('区分性称谓邻接绑定');
+      expect(contract).not.toContain('danbooru 负面短 tag');
+      expect(contract).toContain('禁用权重括号与反斜杠转义');
+      expect(contract).toContain('避免跨句用 she/he/they 混指');
+      expect(contract).toContain('负面短词（常规留空，仅在需要排除明确冲突误生成物时填写）');
+
+      // 统一建档口径规则同时在协议内生效
+      expect(contract).toContain('adult man/woman');
+      expect(contract).toContain('剧情中可能换装、穿脱或裸露的角色，建档省略 outfit 留空');
+      expect(contract).toContain('skin 默认留空');
+    } finally {
+      state.preset.workflow = oldWorkflow;
+      restoreSet();
+      state.restore();
+    }
+  });
+
+  it('非 nlOnly 自定义 spec 已显式含 {{#nl}} 且不含 {{nl}} 时，不再强行追加 DEFAULT_COMFY_NL_SPEC', async () => {
+    const state = snapshot();
+    const restoreSet = useComfyPromptSet({
+      nlOnly: false,
+      spec: 'CUSTOM-NL-SPEC\n{{#nl}}CUSTOM-NL-BLOCK{{/nl}}{{^nl}}CUSTOM-TAG-ONLY{{/nl}}',
+      thinking: 'CUSTOM-THINK',
+    });
+    try {
+      settings.defaultBackend = 'comfyui';
+      state.preset.naturalLanguage = true;
+      const messages = await buildAutoTagMessages(context(), 1, options(), null);
+      const spec = pick(messages, 'CUSTOM-NL-SPEC');
+      expect(spec).toContain('CUSTOM-NL-BLOCK');
+      expect(spec).not.toContain('nl（JSON 的 nl 键）');
+    } finally {
+      restoreSet();
       state.restore();
     }
   });

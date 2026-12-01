@@ -201,6 +201,10 @@ function removeWorkflow(id: string) {
 /* —— 方案的类型与两个引用 —— */
 
 const isComic = computed(() => plan.value.kind === 'comic');
+const planPromptSet = computed(() => comfyPromptSetFor(plan.value));
+const isNlOnly = computed(
+  () => plan.value.kind === 'illustration' && Boolean(planPromptSet.value.nlOnly),
+);
 
 /**
  * 切类型连带换提示词:提示词按类型分库,旧引用在新类型下必然错配
@@ -283,7 +287,7 @@ interface PromptEditing {
 }
 
 const editingPrompt = ref<PromptEditing | null>(null);
-const promptDraft = reactive({ name: '', spec: '', thinking: '' });
+const promptDraft = reactive({ name: '', spec: '', thinking: '', nlOnly: false });
 const promptTab = ref<PromptTab>('spec');
 const promptArea = ref<InstanceType<typeof BbiTextarea> | null>(null);
 
@@ -317,6 +321,7 @@ function loadPromptDraft(source: ComfyPromptSet, name: string) {
   promptDraft.name = name;
   promptDraft.spec = source.spec.trim() || builtin.spec;
   promptDraft.thinking = source.thinking.trim() || builtin.thinking;
+  promptDraft.nlOnly = source.kind === 'illustration' && Boolean(source.nlOnly);
   promptTab.value = 'spec';
 }
 
@@ -366,9 +371,10 @@ function savePromptSet() {
   const spec = promptDraft.spec.trim() === builtin.spec.trim() ? '' : promptDraft.spec;
   const thinking = promptDraft.thinking.trim() === builtin.thinking.trim() ? '' : promptDraft.thinking;
   const name = promptDraft.name.trim() || '未命名提示词';
+  const nlOnly = e.kind === 'illustration' && promptDraft.nlOnly;
 
   if (e.isNew) {
-    settings.comfyui.promptSets.push({ id: e.id, name, kind: e.kind, spec, thinking });
+    settings.comfyui.promptSets.push({ id: e.id, name, kind: e.kind, spec, thinking, nlOnly });
     const plan = settings.comfyui.workflows.find(w => w.id === e.planId);
     if (plan && plan.kind === e.kind) plan.promptSetId = e.id;
   } else {
@@ -381,6 +387,7 @@ function savePromptSet() {
     target.name = name;
     target.spec = spec;
     target.thinking = thinking;
+    target.nlOnly = nlOnly;
   }
   closePromptSet();
 }
@@ -395,10 +402,10 @@ function insertPromptMacro(token: string) {
   promptArea.value?.insertAtCursor(token);
 }
 
-/** 漫画固定不生成自然语言(见 autoTagProfile),条件段对它没有意义,故不给宏。 */
+/** 漫画与单键纯自然语言均不走双轨自然语言开关,条件段与 {{nl}} 宏无意义,故不给宏。 */
 const promptMacros = computed(() => {
   const e = editingPrompt.value;
-  if (!e || e.readonly || e.kind !== 'illustration') return [];
+  if (!e || e.readonly || e.kind !== 'illustration' || promptDraft.nlOnly) return [];
   return promptTab.value === 'spec' ? [NL_SPEC_MACRO, ...NL_SECTION_MACROS] : NL_SECTION_MACROS;
 });
 
@@ -406,9 +413,13 @@ const promptTabHint = computed(() => {
   const e = editingPrompt.value;
   if (!e) return '';
   if (promptTab.value === 'spec') {
-    return e.kind === 'comic'
-      ? '拼进自动 tag 请求,说明如何把整楼剧情拆成漫画页、每页如何分格、每格写什么。'
-      : '拼进自动 tag 请求,约束 tag / nl 的书写规范。可用条件段按方案的「生成自然语言」开关取舍。';
+    if (e.kind === 'comic') {
+      return '拼进自动 tag 请求,说明如何把整楼剧情拆成漫画页、每页如何分格、每格写什么。';
+    }
+    if (promptDraft.nlOnly) {
+      return '拼进自动 tag 请求,约束单键英文自然语言的书写规范（直接输出到 %prompt%，不走 {{nl}} 与双轨 nl）。';
+    }
+    return '拼进自动 tag 请求,约束 tag / nl 的书写规范。可用条件段按方案的「生成自然语言」开关取舍。';
   }
   return '输出前思考清单,作为 system 压在任务消息之后(解析时自动剥掉思考块)。与书写规范配套使用。';
 });
@@ -739,7 +750,9 @@ function applyAssist() {
     const name = target.name;
     closeAssist();
     toastr.success(`已应用 AI 配置的工作流（${name}）`, '柏宝绘');
-    if (placeholders.includes('nl') && !target.naturalLanguage) {
+    const targetPromptSet = comfyPromptSetFor(target);
+    const targetNlOnly = target.kind === 'illustration' && Boolean(targetPromptSet.nlOnly);
+    if (placeholders.includes('nl') && !target.naturalLanguage && !targetNlOnly) {
       toastr.info('工作流已配置 %nl%；需要时请在方案的「画面」里开启「生成自然语言」', '柏宝绘');
     }
   } catch (error) {
@@ -1090,13 +1103,20 @@ function applyAssist() {
               />
             </label>
             <!-- 漫画不生成自然语言(autoTagProfile 同步强制关),开关藏起来而非禁用:禁用会让人以为还能打开 -->
-            <label v-if="!isComic" class="grp-row is-clickable">
+            <label v-if="!isComic && !isNlOnly" class="grp-row is-clickable">
               <span class="grp-label">
                 生成自然语言
                 <small class="grp-sub">{{ nlHint }}</small>
               </span>
               <input v-model="plan.naturalLanguage" type="checkbox" class="bbi-checkbox" :disabled="planReadonly" />
             </label>
+            <div v-else-if="!isComic && isNlOnly" class="grp-row is-disabled">
+              <span class="grp-label">
+                生成自然语言
+                <small class="grp-sub">当前提示词为单键纯自然语言模式，直接写入 %prompt%</small>
+              </span>
+              <input type="checkbox" class="bbi-checkbox" :checked="false" disabled />
+            </div>
           </div>
           <p class="grp-foot">「自动」由 AI 按画面定横竖;锁定后这套方案每张都按该方向出,AI 也按此构图。</p>
           <datalist id="comfy-portrait-presets">
@@ -1411,6 +1431,21 @@ function applyAssist() {
 
         <p class="bbi-modal-label ps-impact">{{ promptImpact }}</p>
 
+        <div v-if="editingPrompt.kind === 'illustration'" class="grp ps-nlonly">
+          <label class="grp-row is-clickable" :class="{ 'is-disabled': editingPrompt.readonly }">
+            <span class="grp-label">
+              单键纯自然语言
+              <small class="grp-sub">直接输出英文自然语言到 %prompt%，不输出 nl 键、不注入通用 NL 规范</small>
+            </span>
+            <input
+              v-model="promptDraft.nlOnly"
+              type="checkbox"
+              class="bbi-checkbox"
+              :disabled="editingPrompt.readonly"
+            />
+          </label>
+        </div>
+
         <div class="bbi-segmented ps-tabs" role="tablist" aria-label="提示词分页">
           <button
             v-for="tab in PROMPT_TABS"
@@ -1592,6 +1627,10 @@ function applyAssist() {
 }
 .grp-row.is-clickable {
   cursor: pointer;
+}
+.grp-row.is-disabled {
+  cursor: default;
+  opacity: 0.6;
 }
 /* 块级控件(文本框)占满整行:说明在上、框在下 */
 .grp-row.is-stack {
@@ -1953,6 +1992,9 @@ function applyAssist() {
 }
 .ps-impact {
   margin: 0;
+}
+.ps-nlonly {
+  flex: none;
 }
 .ps-tabs {
   align-self: flex-start;

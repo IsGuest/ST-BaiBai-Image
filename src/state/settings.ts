@@ -105,6 +105,8 @@ export interface ComfyPromptSet {
   spec: string;
   /** 输出前思考清单;留空回落同类型内置那份。 */
   thinking: string;
+  /** 插画纯自然语言单键模式:仅对 kind === 'illustration' 生效;缺省即 false。 */
+  nlOnly?: boolean;
 }
 
 /**
@@ -1504,10 +1506,17 @@ export function newComfyServer(name = DEFAULT_SERVER_NAME, url = ''): ComfyServe
 let promptSetSeq = 0;
 
 /** 新建一套提示词,内容预填同类型内置文本——空白起步没人会写,照着改才是常态。 */
-export function newComfyPromptSet(kind: ComfyKind, name: string): ComfyPromptSet {
+export function newComfyPromptSet(kind: ComfyKind, name: string, nlOnly = false): ComfyPromptSet {
   promptSetSeq += 1;
   const builtin = builtinComfyPromptSet(kind);
-  return { id: `ps_${Date.now()}_${promptSetSeq}`, name, kind, spec: builtin.spec, thinking: builtin.thinking };
+  return {
+    id: `ps_${Date.now()}_${promptSetSeq}`,
+    name,
+    kind,
+    spec: builtin.spec,
+    thinking: builtin.thinking,
+    nlOnly: kind === 'illustration' ? Boolean(nlOnly || builtin.nlOnly) : false,
+  };
 }
 
 /** 新建一条空方案(id 生成口径同 newChannel)。serverId 缺省为空,解析时回落第一台。 */
@@ -1996,12 +2005,14 @@ function normalizePromptSet(raw: unknown, seq: number): ComfyPromptSet {
   const o = (raw ?? {}) as Partial<ComfyPromptSet>;
   // 占了内置 id 的条目换个 id:否则解析时用户库先命中,内置那份就被它顶掉了
   const validId = typeof o.id === 'string' && o.id && !isBuiltinComfyPromptSet(o.id);
+  const kind: ComfyKind = o.kind === 'comic' ? 'comic' : 'illustration';
   return {
     id: validId ? (o.id as string) : `ps_${Date.now()}_${seq}`,
     name: typeof o.name === 'string' ? o.name : '',
-    kind: o.kind === 'comic' ? 'comic' : 'illustration',
+    kind,
     spec: typeof o.spec === 'string' ? o.spec : '',
     thinking: typeof o.thinking === 'string' ? o.thinking : '',
+    nlOnly: kind === 'illustration' ? o.nlOnly === true : false,
   };
 }
 

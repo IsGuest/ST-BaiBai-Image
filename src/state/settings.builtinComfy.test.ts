@@ -45,7 +45,7 @@ describe('内置 MOSS 提示词与 MOSS漫漫 工作流', () => {
     const mossComic = BUILTIN_COMFY_PROMPT_SETS.find(p => p.id === BUILTIN_MOSS_COMIC_ID);
     const mossComicWf = BUILTIN_COMFY_PROMPT_SETS.find(p => p.id === BUILTIN_MOSS_COMIC_WF_ID);
 
-    expect(mossIllust).toMatchObject({ name: 'MOSS插画', kind: 'illustration' });
+    expect(mossIllust).toMatchObject({ name: 'MOSS插画', kind: 'illustration', nlOnly: true });
     expect(mossComic).toMatchObject({ name: 'MOSS漫画', kind: 'comic' });
     expect(mossComicWf).toMatchObject({ name: 'MOSS漫画·西幻', kind: 'comic' });
 
@@ -121,13 +121,15 @@ describe('内置 MOSS 提示词与 MOSS漫漫 工作流', () => {
       name: 'MOSS插画',
       kind: 'illustration',
       promptSetId: BUILTIN_MOSS_ILLUST_ID,
-      naturalLanguage: true,
+      naturalLanguage: false,
       portraitSize: '1024×1536',
       landscapeSize: '1776×1184',
     });
-    expect(getWorkflowPlaceholders(illustWf!.workflow)).toEqual(
-      expect.arrayContaining(['prompt', 'nl', 'negative_prompt', 'seed', 'width', 'height']),
+    const placeholders = getWorkflowPlaceholders(illustWf!.workflow);
+    expect(placeholders).toEqual(
+      expect.arrayContaining(['prompt', 'negative_prompt', 'seed', 'width', 'height']),
     );
+    expect(placeholders).not.toContain('nl');
 
     const graph = JSON.parse(illustWf!.workflow) as Record<string, any>;
     expect(graph['84']).toBeUndefined();
@@ -138,13 +140,36 @@ describe('内置 MOSS 提示词与 MOSS漫漫 工作流', () => {
       inputs: { string_a: ['83', 0], string_b: ['82', 0], delimiter: ', ' },
     });
     expect(graph['14'].inputs.text).toEqual(['12', 0]);
-    expect(graph['82'].inputs.value).toBe('%prompt%\n%nl%');
+    expect(graph['82'].inputs.value).toBe('%prompt%');
     expect(graph['78'].inputs.text).not.toContain('censored');
+    expect(graph['78'].inputs.text).toContain('%negative_prompt%');
 
     expect(isBuiltinComfyWorkflow(BUILTIN_COMFY_WF_MOSS_ILLUST_ID)).toBe(true);
     expect(settings.comfyui.activeWorkflowId).toBe(BUILTIN_COMFY_WF_MOSS_ILLUST_ID);
     expect(activeComfyPreset().name).toBe('MOSS插画');
     expect(activeComfyPromptSet().id).toBe(BUILTIN_MOSS_ILLUST_ID);
+    expect(activeComfyPromptSet().nlOnly).toBe(true);
+  });
+
+  it('ComfyPromptSet 归一化保留插画 nlOnly 且对漫画恒强制为 false', async () => {
+    const { newComfyPromptSet, settings } = await hydrate({
+      comfyui: {
+        promptSets: [
+          { id: 'ps_illust_nlonly', name: '纯自然语言', kind: 'illustration', spec: 'S', thinking: 'T', nlOnly: true },
+          { id: 'ps_illust_legacy', name: '未写默认', kind: 'illustration', spec: 'S', thinking: 'T' },
+          { id: 'ps_comic_dirty', name: '脏漫画', kind: 'comic', spec: 'S', thinking: 'T', nlOnly: true },
+        ],
+      },
+    });
+
+    expect(settings.comfyui.promptSets.map(p => ({ id: p.id, nlOnly: p.nlOnly }))).toEqual([
+      { id: 'ps_illust_nlonly', nlOnly: true },
+      { id: 'ps_illust_legacy', nlOnly: false },
+      { id: 'ps_comic_dirty', nlOnly: false },
+    ]);
+    expect(newComfyPromptSet('illustration', '新插画', true).nlOnly).toBe(true);
+    expect(newComfyPromptSet('illustration', '默认插画').nlOnly).toBe(false);
+    expect(newComfyPromptSet('comic', '新漫画', true).nlOnly).toBe(false);
   });
 
   it('用户工作流若冒名占用内置工作流 id 会被重分配，不覆盖内置 MOSS漫漫', async () => {

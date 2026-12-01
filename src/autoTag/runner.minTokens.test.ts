@@ -36,6 +36,7 @@ vi.mock('@/autoTag/prompt', () => ({
   autoTagProfile: () => ({
     backend: 'comfyui',
     nl: false,
+    nlOnly: false,
     naiCharPrompts: false,
     comic: false,
     lockedSize: null,

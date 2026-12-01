@@ -76,6 +76,32 @@ describe('auto tag position protocol', () => {
     });
   });
 
+  it('falls back to entry.nl when tag and prompt are missing or empty', () => {
+    expect(parseImagePlan('{"images":[{"position":"P1","nl":"Medium shot of a girl."}]}', segments, 1)).toEqual({
+      images: [{ position: 'P1', sourceLine: 0, tag: 'Medium shot of a girl.', nl: '', negative: '', characters: [], size: 'portrait' }],
+      changes: [],
+    });
+    expect(
+      parseImagePlan('{"images":[{"position":"P1","tag":"","nl":"A girl sitting by the window."}]}', segments, 1),
+    ).toEqual({
+      images: [
+        {
+          position: 'P1',
+          sourceLine: 0,
+          tag: 'A girl sitting by the window.',
+          nl: '',
+          negative: '',
+          characters: [],
+          size: 'portrait',
+        },
+      ],
+      changes: [],
+    });
+    expect(() =>
+      parseImagePlan('{"images":[{"position":"P1","tag":"","nl":"bad</nl>"}]}', segments, 1),
+    ).toThrow('不得包含');
+  });
+
   it('keeps the optional nl part and collapses its newlines', () => {
     const raw = '{"images":[{"position":"P1","tag":"1girl","nl":"A girl.\\nShe smiles."}]}';
     expect(parseImagePlan(raw, segments, 1)).toEqual({

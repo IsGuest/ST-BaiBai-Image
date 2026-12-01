@@ -171,6 +171,20 @@ function sanitizePosition(value: unknown, index: number): string {
 }
 
 /**
+ * 取本图主提示词:优先 tag,其次旧别名 prompt;若两者均为空串/缺失,则兜底读取 nl
+ * (防止 nlOnly 模式下模型习惯性把正文填进 nl 键而空着 tag 导致白耗重试)。
+ * 从 nl 兜底提升上来的文本不再重复落进 image.nl。
+ */
+function pickImageTag(entry: Record<string, unknown>, index: number): { tag: string; fromNl: boolean } {
+  const tag = sanitizeContent(entry.tag, 'tag', index);
+  if (tag) return { tag, fromNl: false };
+  const prompt = sanitizeContent(entry.prompt, 'prompt', index);
+  if (prompt) return { tag: prompt, fromNl: false };
+  const nl = sanitizeContent(entry.nl, 'nl', index);
+  return { tag: nl, fromNl: Boolean(nl) };
+}
+
+/**
  * 解析并严格校验模型给出的“目标位置 ID + 提示词”列表。tag 必填;nl/negative 选填。
  * size 一律容忍:归一不出就当竖屏——为它抛错会白白吃掉 runner 的重试次数。
  * 图片超过上限时本地硬截断;少于用户明确设置的下限则抛错,交给 runner 重试。
@@ -204,10 +218,10 @@ export function parseImagePlan(
     if (sourceLine === undefined) {
       throw new Error(`images[${index}].position=${position} 不在目标正文可选位置中`);
     }
-    // 兼容模型按旧协议/习惯返回 prompt 键的情况
-    const tag = sanitizeContent(entry.tag ?? entry.prompt, 'tag', index);
+    // 兼容模型按旧协议/习惯返回 prompt 键，或单键模式下错把正文填进 nl 键而空着 tag 的情况
+    const { tag, fromNl } = pickImageTag(entry, index);
     if (!tag) throw new Error(`images[${index}].tag 不能为空`);
-    const nl = sanitizeContent(entry.nl, 'nl', index);
+    const nl = fromNl ? '' : sanitizeContent(entry.nl, 'nl', index);
     const negative = sanitizeContent(entry.negative ?? entry.negative_prompt, 'negative', index);
     const characters = sanitizeCharacters(entry.characters, index);
     // 兼容模型按习惯返回 orientation / aspect 键
