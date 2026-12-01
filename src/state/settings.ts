@@ -24,6 +24,7 @@ import {
 } from '@/backends/vibeStore';
 import { getContext } from '@/st/context';
 import {
+  BUILTIN_COMFY_WF_MOSS_ILLUST_ID,
   BUILTIN_COMFY_WF_MOSS_MANMAN_ID,
   BUILTIN_COMFY_WORKFLOWS,
   BUILTIN_MOSS_COMIC_ID,
@@ -1446,6 +1447,7 @@ E. 自查
 export const BUILTIN_COMFY_ILLUST_ID = 'builtin_illust';
 export const BUILTIN_COMFY_COMIC_ID = 'builtin_comic';
 export {
+  BUILTIN_COMFY_WF_MOSS_ILLUST_ID,
   BUILTIN_COMFY_WF_MOSS_MANMAN_ID,
   BUILTIN_COMFY_WORKFLOWS,
   BUILTIN_MOSS_COMIC_ID,

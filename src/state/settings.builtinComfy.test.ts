@@ -98,6 +98,55 @@ describe('内置 MOSS 提示词与 MOSS漫漫 工作流', () => {
     });
   });
 
+  it('内置 MOSS插画 工作流基于 MOSS漫漫 并回退 JSON 特殊拼接', async () => {
+    const {
+      BUILTIN_COMFY_WF_MOSS_ILLUST_ID,
+      BUILTIN_COMFY_WORKFLOWS,
+      BUILTIN_MOSS_ILLUST_ID,
+      activeComfyPreset,
+      activeComfyPromptSet,
+      isBuiltinComfyWorkflow,
+      settings,
+    } = await hydrate({
+      comfyui: {
+        servers: [{ id: 'srv_lan', name: '台式机', url: 'http://192.168.1.10:8188' }],
+        workflows: [{ id: 'wf_user', name: '默认工作流', workflow: '' }],
+        activeWorkflowId: 'builtin_wf_moss_illust',
+      },
+    });
+
+    const illustWf = BUILTIN_COMFY_WORKFLOWS.find(w => w.id === BUILTIN_COMFY_WF_MOSS_ILLUST_ID);
+    expect(illustWf).toBeDefined();
+    expect(illustWf).toMatchObject({
+      name: 'MOSS插画',
+      kind: 'illustration',
+      promptSetId: BUILTIN_MOSS_ILLUST_ID,
+      naturalLanguage: true,
+      portraitSize: '1024×1536',
+      landscapeSize: '1776×1184',
+    });
+    expect(getWorkflowPlaceholders(illustWf!.workflow)).toEqual(
+      expect.arrayContaining(['prompt', 'nl', 'negative_prompt', 'seed', 'width', 'height']),
+    );
+
+    const graph = JSON.parse(illustWf!.workflow) as Record<string, any>;
+    expect(graph['84']).toBeUndefined();
+    expect(graph['85']).toBeUndefined();
+    expect(graph['86']).toBeUndefined();
+    expect(graph['12']).toMatchObject({
+      class_type: 'StringConcatenate',
+      inputs: { string_a: ['83', 0], string_b: ['82', 0], delimiter: ', ' },
+    });
+    expect(graph['14'].inputs.text).toEqual(['12', 0]);
+    expect(graph['82'].inputs.value).toBe('%prompt%\n%nl%');
+    expect(graph['78'].inputs.text).not.toContain('censored');
+
+    expect(isBuiltinComfyWorkflow(BUILTIN_COMFY_WF_MOSS_ILLUST_ID)).toBe(true);
+    expect(settings.comfyui.activeWorkflowId).toBe(BUILTIN_COMFY_WF_MOSS_ILLUST_ID);
+    expect(activeComfyPreset().name).toBe('MOSS插画');
+    expect(activeComfyPromptSet().id).toBe(BUILTIN_MOSS_ILLUST_ID);
+  });
+
   it('用户工作流若冒名占用内置工作流 id 会被重分配，不覆盖内置 MOSS漫漫', async () => {
     const { BUILTIN_COMFY_WF_MOSS_MANMAN_ID, settings } = await hydrate({
       comfyui: {
